@@ -5,12 +5,13 @@ import {
   createUserWithEmailAndPassword, signOut
 } from 'firebase/auth';
 import {
-  doc, getDoc, setDoc, collection, addDoc, query, orderBy,
-  onSnapshot, serverTimestamp, updateDoc
+  doc, getDoc, getDocFromServer, setDoc, collection, addDoc,
+  query, orderBy, onSnapshot, serverTimestamp, updateDoc
 } from 'firebase/firestore';
 
 const app = document.querySelector('#app');
 const logo = 'https://ibb.co/sdr1GXtN';
+const PROJECT_ID = 'gerana-official';
 
 let user = null;
 let isAdmin = false;
@@ -460,8 +461,9 @@ onAuthStateChanged(auth, async signedInUser => {
   }
 
   try {
+    // Always request a fresh document directly from Firestore.
     const adminRef = doc(db, 'admins', signedInUser.uid);
-    const adminSnap = await getDoc(adminRef);
+    const adminSnap = await getDocFromServer(adminRef);
 
     const adminData = adminSnap.exists()
       ? adminSnap.data()
@@ -475,14 +477,18 @@ onAuthStateChanged(auth, async signedInUser => {
 
       if (!adminSnap.exists()) {
         reason =
-          'No administrator document was found. ' +
-          'Signed-in email: ' + signedInUser.email +
-          '. UID checked: ' + signedInUser.uid;
+          'SERVER RESULT: Administrator document not found.' +
+          '\nProject: ' + PROJECT_ID +
+          '\nDatabase: (default)' +
+          '\nCollection: admins' +
+          '\nDocument ID: ' + signedInUser.uid +
+          '\nSigned-in email: ' + signedInUser.email;
       } else {
         reason =
-          'Administrator document found, but the role is "' +
-          String(adminData?.role) +
-          '". The required value is exactly "admin".';
+          'Document found, but its role is incorrect.' +
+          '\nActual role: ' + String(adminData?.role) +
+          '\nRequired role: admin' +
+          '\nDocument ID: ' + signedInUser.uid;
       }
 
       loginIntent = 'admin';
@@ -510,18 +516,26 @@ onAuthStateChanged(auth, async signedInUser => {
     }
 
   } catch (error) {
-    const message = error.code === 'permission-denied'
-      ? 'Firestore denied access. Check the published Firestore rules.'
-      : error.message;
+    const details =
+      'ADMIN VERIFICATION DIAGNOSTIC' +
+      '\nProject: ' + PROJECT_ID +
+      '\nDatabase: (default)' +
+      '\nUID: ' + signedInUser.uid +
+      '\nFirebase error code: ' + (error.code || 'unknown') +
+      '\nError: ' + error.message;
+
+    console.error(details, error);
 
     if (loginIntent === 'admin') {
-      adminLoginView('Administrator verification failed: ' + message);
+      loginIntent = 'admin';
+      await signOut(auth);
+      adminLoginView(details);
       return;
     }
 
     shell(`<section class="setup-error">
       <h2>SETUP REQUIRED</h2>
-      <p>${esc(message)}</p>
+      <p>${esc(error.message)}</p>
       <button id="retry" class="secondary">BACK TO SIGN IN</button>
     </section>`);
 
